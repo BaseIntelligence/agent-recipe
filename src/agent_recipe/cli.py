@@ -98,10 +98,11 @@ def _cmd_selfdeploy_status(args: argparse.Namespace) -> int:
 
 def _cmd_selfdeploy_help(_: argparse.Namespace) -> int:
     code = selfdeploy_help()
-    if code == 2 and not probe_selfdeploy().importable:
+    if code != 0 and not probe_selfdeploy().importable:
         print(
             "\nHint: clone https://github.com/BaseIntelligence/agent-challenge "
-            "and `pip install -e .` then re-run `agent-recipe selfdeploy-help`.",
+            "and `pip install -e .` then re-run `agent-recipe selfdeploy-help`.\n"
+            "See docs/miner/self-deploy.md for dry-run and live review→eval steps.",
             file=sys.stderr,
         )
     return code

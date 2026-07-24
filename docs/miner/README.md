@@ -78,13 +78,28 @@ export OPENROUTER_API_KEY=...          # never commit / never log
 python -m agent_challenge.selfdeploy --help
 ```
 
-Ordered production lifecycle (CPU TDX, money cap ~$20):
+Ordered production lifecycle (CPU TDX, money cap **$20**):
 
 ```text
-review prepare → review deploy → review result (need verified allow)
-eval prepare   → eval deploy   → eval result
+review prepare → review deploy [--dry-run] → review result (need verified allow)
+eval prepare   → eval deploy [--dry-run]   → eval result
 teardown both when finished
 ```
+
+Safe dry-run example (no Phala CVM create):
+
+```bash
+python -m agent_challenge.selfdeploy review deploy \
+  --base-url https://<challenge-host> \
+  --submission-id <id> \
+  --hotkey <miner-ss58> \
+  --auto-sign \
+  --dry-run
+```
+
+Env: `OPENROUTER_API_KEY` + `PHALA_CLOUD_API_KEY` (host) + hotkey signing
+(`--auto-sign` via `MINER_HOTKEY_MNEMONIC` / `MINER_HOTKEY_URI`, or explicit
+`--signature` / `--nonce`). Measured model pin: **`x-ai/grok-4.5`**.
 
 Details, flags, and safety: **[self-deploy.md](self-deploy.md)**.
 
@@ -94,6 +109,7 @@ Thin discovery from this recipe:
 agent-recipe selfdeploy-status --json
 # phala_key_present=false → stay on --help / dry-run; do not spend
 agent-recipe selfdeploy-help
+agent-recipe selfdeploy -- --help
 ```
 
 ### 6. Measured model pin

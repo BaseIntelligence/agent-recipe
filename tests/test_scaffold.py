@@ -77,6 +77,24 @@ def test_miner_guide_a_to_z() -> None:
     assert "PHALA_CLOUD_API_KEY" in text
 
 
+def test_self_deploy_doc_end_to_end() -> None:
+    text = (repo_root() / "docs" / "miner" / "self-deploy.md").read_text(encoding="utf-8")
+    assert "review deploy" in text
+    assert "eval deploy" in text
+    assert "--dry-run" in text
+    assert "--money-cap-usd 20" in text or "money-cap-usd 20" in text
+    assert "OPENROUTER_API_KEY" in text
+    assert "PHALA_CLOUD_API_KEY" in text
+    assert "x-ai/grok-4.5" in text
+    assert "tdx.small" in text
+    assert "auto-sign" in text
+    assert "encrypted_env" in text or "encrypted env" in text.lower()
+    assert "Base LLM gateway" in text or "Base gateway" in text
+    # No redaction-artifact double-star junk from bad paste
+    assert "OPENROUTER_API_KEY *" not in text
+    assert "gateway keys" not in text.lower() or "no gateway" in text.lower()
+
+
 def test_env_example_has_no_secret_values() -> None:
     text = (repo_root() / ".env.example").read_text(encoding="utf-8")
     for line in text.splitlines():
