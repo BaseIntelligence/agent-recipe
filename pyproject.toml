@@ -1,0 +1,44 @@
+[project]
+name = "agent-recipe"
+version = "0.1.0"
+description = "Miner-facing agent-challenge recipe: baseagent template + Phala self-deploy attestation path"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [
+  { name = "BaseIntelligence" },
+]
+dependencies = [
+  "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+  "ruff>=0.6",
+]
+# Optional: install agent-challenge for selfdeploy CLI wrapping.
+# Prefer a separate venv: pip install -e path/to/agent-challenge
+selfdeploy = []
+
+[project.scripts]
+agent-recipe = "agent_recipe.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_recipe"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]
