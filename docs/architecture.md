@@ -14,23 +14,23 @@
 
 ```mermaid
 flowchart TB
-  subgraph recipe [agent-recipe]
-    TPL[template/baseagent/agent.py]
-    CLI[agent-recipe CLI]
-    DOC[docs/miner]
+  subgraph recipe ["agent-recipe"]
+    TPL["template/baseagent/agent.py"]
+    CLI["agent-recipe CLI"]
+    DOC["docs/miner"]
   end
-  subgraph upstream [Upstream / sibling]
-    BA[BaseIntelligence/baseagent]
-    AC[BaseIntelligence/agent-challenge]
+  subgraph upstream ["Upstream / sibling"]
+    BA["BaseIntelligence/baseagent"]
+    AC["BaseIntelligence/agent-challenge"]
     SD["python -m agent_challenge.selfdeploy"]
   end
-  subgraph plane [Attestation plane]
-    R[Phala review CVM]
-    E[Phala eval CVM]
-    V[Validator trust root]
+  subgraph plane ["Attestation plane"]
+    R["Phala review CVM"]
+    E["Phala eval CVM"]
+    V["Validator trust root"]
   end
   BA -->|sync snapshot| TPL
-  TPL --> ZIP[Miner agent ZIP]
+  TPL --> ZIP["Miner agent ZIP"]
   ZIP --> AC
   DOC --> SD
   CLI -->|optional shell| SD

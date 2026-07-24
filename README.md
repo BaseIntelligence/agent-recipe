@@ -51,14 +51,14 @@ repo; agent-recipe is the **miner product entry**. Sync notes live under
 
 ```mermaid
 flowchart LR
-  M[Miner] --> T[baseagent template Agent]
-  T --> Z[Signed agent ZIP submit]
-  Z --> S[chain / agent-challenge]
-  M --> P[Phala self-deploy CLI]
-  P --> R[Attested review CVM]
-  R -->|allow| E[Attested eval CVM]
-  E --> W[BASE weights]
-  P -. python -m agent_challenge.selfdeploy .-> AC[agent-challenge package]
+  M[Miner] --> T["baseagent template Agent"]
+  T --> Z["Signed agent ZIP submit"]
+  Z --> S["chain / agent-challenge"]
+  M --> P["Phala self-deploy CLI"]
+  P --> R["Attested review CVM"]
+  R -->|allow| E["Attested eval CVM"]
+  E --> W["BASE weights"]
+  P -. "python -m agent_challenge.selfdeploy" .-> AC["agent-challenge package"]
 ```
 
 ## Miner day-1 (A→Z)

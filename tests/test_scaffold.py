@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from agent_recipe import (
@@ -155,6 +156,101 @@ def test_cli_selfdeploy_status(capsys) -> None:
     out = json.loads(capsys.readouterr().out)
     assert out["phala_key_present"] is False or isinstance(out["phala_key_present"], bool)
     assert out["recommended_model"] == "x-ai/grok-4.5"
+
+
+def _iter_tracked_markdown(root: Path) -> list[Path]:
+    """Markdown files that are not inside venv/cache/git."""
+    skip_dirs = {".git", ".venv", "__pycache__", ".pytest_cache", ".egg-info", "dist", "build", "node_modules"}
+    paths: list[Path] = []
+    for path in root.rglob("*.md"):
+        if any(part in skip_dirs or part.endswith(".egg-info") for part in path.parts):
+            continue
+        paths.append(path)
+    return sorted(paths)
+
+
+def _extract_mermaid_fences(text: str) -> list[str]:
+    """Return bodies of ```mermaid ... ``` fences."""
+    fences: list[str] = []
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if stripped.startswith("```") and stripped[3:].strip().lower().startswith("mermaid"):
+            body: list[str] = []
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                body.append(lines[i])
+                i += 1
+            fences.append("\n".join(body))
+        i += 1
+    return fences
+
+
+# GitHub Mermaid lexical failure: bare dotted edge labels with spaces/dots.
+# Bad:  A -. python -m agent_challenge.selfdeploy .-> B
+# Good: A -. "python -m agent_challenge.selfdeploy" .-> B
+_BARE_DOTTED_EDGE_RE = re.compile(
+    r"""
+    -\.                # open dotted edge
+    \s+
+    (?![\"'])          # label must not already be quoted
+    (
+      [^\n\"']*?       # label body
+      (?:[.\s/])       # contains space, dot, or slash (module path)
+      [^\n\"']*?
+    )
+    \s+
+    \.->               # close dotted edge
+    """,
+    re.VERBOSE,
+)
+
+# Unquoted node labels that contain spaces/dots/slashes: Id[foo bar] or Id[a.b]
+_BARE_NODE_LABEL_RE = re.compile(
+    r"""
+    \b([A-Za-z][\w]*)  # node id
+    \[
+      (?![\"'])        # not already quoted
+      (
+        [^\]\n\"']*?
+        (?:[.\s/])
+        [^\]\n\"']*?
+      )
+    \]
+    """,
+    re.VERBOSE,
+)
+
+
+def test_mermaid_fences_github_compatible_quoting() -> None:
+    """Reject bare unquoted -. ... .-> labels (and risky node labels) in mermaid fences.
+
+    GitHub fails with Lexical error on unquoted dotted-edge labels that contain
+    spaces or module-path dots, e.g.:
+      P -. python -m agent_challenge.selfdeploy .-> AC[agent-challenge package]
+    """
+    root = repo_root()
+    md_files = _iter_tracked_markdown(root)
+    assert md_files, "expected markdown files under repo root"
+    fences_seen = 0
+    problems: list[str] = []
+    for path in md_files:
+        text = path.read_text(encoding="utf-8")
+        for idx, body in enumerate(_extract_mermaid_fences(text), start=1):
+            fences_seen += 1
+            rel = path.relative_to(root)
+            for m in _BARE_DOTTED_EDGE_RE.finditer(body):
+                problems.append(
+                    f"{rel} mermaid#{idx}: unquoted dotted-edge label {m.group(1)!r}"
+                )
+            for m in _BARE_NODE_LABEL_RE.finditer(body):
+                # subgraph titles use similar brackets; still require quotes when spaces/dots
+                problems.append(
+                    f"{rel} mermaid#{idx}: unquoted node label {m.group(1)}[{m.group(2)}]"
+                )
+    assert fences_seen >= 1, "expected at least one ```mermaid fence in docs"
+    assert not problems, "GitHub-incompatible mermaid quoting:\n" + "\n".join(problems)
 
 
 def test_no_secrets_in_tracked_tree() -> None:
