@@ -115,8 +115,13 @@ def test_probe_selfdeploy_never_needs_keys() -> None:
     assert status.money_cap_usd == DEFAULT_MONEY_CAP_USD
     assert status.phala_key_present is False
     d = status.as_dict()
-    # No secret-shaped fields
-    assert "PHALA_CLOUD_API_KEY" not in json.dumps(d)
+    dumped = json.dumps(d)
+    # Note may mention the env *name*; must never contain secret-shaped values.
+    assert "sk-or-" not in dumped
+    assert "sk-ant-" not in dumped
+    assert "BEGIN PRIVATE" not in dumped
+    # No assignment/value of the Phala key in the probe payload
+    assert "PHALA_CLOUD_API_KEY=" not in dumped
 
 
 def test_cli_doctor(capsys) -> None:
