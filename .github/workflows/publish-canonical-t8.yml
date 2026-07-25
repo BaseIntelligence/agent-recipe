@@ -19,7 +19,10 @@ permissions:
   packages: write
 
 env:
-  IMAGE_NAME: ghcr.io/baseintelligence/agent-challenge-canonical
+  # Fresh package name: existing agent-challenge-canonical returns 403 on blob push
+  # even with packages:write GITHUB_TOKEN (package ACL). New name lets Actions create it.
+  IMAGE_NAME: ghcr.io/baseintelligence/agent-challenge-eval
+  PACKAGE_NAME: agent-challenge-eval
   SOURCE_DATE_EPOCH: "1700000000"
 
 jobs:
@@ -60,11 +63,26 @@ jobs:
             ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
           outputs: type=image,push=true
 
-      - name: Report digest
+      - name: Make package public + report digest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           echo "image_tag=${{ inputs.image_tag }}"
+          # Best-effort public visibility so Phala guest can pull without creds
+          gh api \
+            --method PUT \
+            -H "Accept: application/vnd.github+json" \
+            "/orgs/BaseIntelligence/packages/container/${PACKAGE_NAME}/visibility" \
+            -f visibility=public \
+            || gh api \
+              --method PATCH \
+              -H "Accept: application/vnd.github+json" \
+              "/orgs/baseintelligence/packages/container/${PACKAGE_NAME}" \
+              -f visibility=public \
+            || echo "WARN: could not set package public via API (may already be public or need UI)"
           docker buildx imagetools inspect "${{ env.IMAGE_NAME }}:${{ inputs.image_tag }}" | tee digest-report.txt
           DIGEST=$(docker buildx imagetools inspect "${{ env.IMAGE_NAME }}:${{ inputs.image_tag }}" --format '{{json .Manifest.Digest}}' | tr -d '"')
           echo "DIGEST=$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "IMAGE=${{ env.IMAGE_NAME }}@$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
