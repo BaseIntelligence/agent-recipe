@@ -44,3 +44,12 @@ secrets/
 *.zip
 submissions/
 .local/
+
+# Eval-image local build inputs (ORAS pull / multi-checkout — never commit)
+golden/
+live-task-cache/
+**/live-task-cache/
+golden-assets/
+/tmp-golden-assets/
+*.oci.tar
+.eval-image-pins.txt

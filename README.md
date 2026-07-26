@@ -127,6 +127,10 @@ dry-run paths only. Never print secrets.
 | Self-deploy module | `python -m agent_challenge.selfdeploy` |
 | Challenge repo | [BaseIntelligence/agent-challenge](https://github.com/BaseIntelligence/agent-challenge) |
 | Measured OpenRouter model (docs pin) | `x-ai/grok-4.5` |
+| Measured eval image | `ghcr.io/baseintelligence/agent-challenge-canonical` (digest-only pins) |
+| Golden assets (build input) | `ghcr.io/baseintelligence/agent-challenge-golden-assets@sha256:…` via `GOLDEN_ASSETS_REF` |
+
+See **[docs/eval-image.md](docs/eval-image.md)** for Dockerfile / ORAS co-pin (`AGENT_CHALLENGE_REF` + `GOLDEN_ASSETS_REF`) and reproducible build flags.
 | Default Phala money cap | `$20` (CPU TDX; prefer `tdx.small`) |
 | Public API | `https://chain.joinbase.ai` |
 | Twin recipe (PRISM) | [BaseIntelligence/prism-recipe](https://github.com/BaseIntelligence/prism-recipe) |

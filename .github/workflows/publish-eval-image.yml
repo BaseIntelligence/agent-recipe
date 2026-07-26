@@ -1,0 +1,228 @@
+# Publish the measured eval image:
+#   ghcr.io/baseintelligence/agent-challenge-canonical
+#
+# Consumes golden assets via ORAS (never from this git tree):
+#   ghcr.io/baseintelligence/agent-challenge-golden-assets@sha256:…
+#
+# Co-pin AGENT_CHALLENGE_REF (git SHA or tag of BaseIntelligence/agent-challenge)
+# with GOLDEN_ASSETS_REF (digest-pinned OCI artefact). Update both together.
+#
+# Package visibility: after the first successful push, set the GHCR package
+# "agent-challenge-canonical" to Public (GitHub → Packages → package settings)
+# so miners can `docker pull` by digest without credentials. DSTACK_DOCKER_*
+# remains available for private pulls but is not required for this image.
+#
+# Bootstrap: until the first golden-assets digest exists, set GOLDEN_ASSETS_REF
+# via workflow_dispatch input after running agent-challenge publish-golden-assets.
+
+name: Publish eval image
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent_challenge_ref:
+        description: "agent-challenge git ref (SHA or tag), co-pinned with golden assets"
+        required: true
+        type: string
+      golden_assets_ref:
+        description: "Digest-pinned golden assets (ghcr.io/.../agent-challenge-golden-assets@sha256:...)"
+        required: true
+        type: string
+      image_tag:
+        description: "Optional extra tag (e.g. v1.2.3); sha-<challenge-sha> always applied"
+        required: false
+        default: ""
+        type: string
+      push:
+        description: "Push to GHCR (false = build-only smoke)"
+        required: true
+        default: true
+        type: boolean
+  push:
+    tags:
+      - "eval-image-v*.*.*"
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/baseintelligence/agent-challenge-canonical
+  # Default co-pins — replace GOLDEN_ASSETS_REF after first ORAS publish (T1 bootstrap).
+  # AGENT_CHALLENGE_REF must match the freeze that produced the golden-assets digest.
+  AGENT_CHALLENGE_REF: ${{ inputs.agent_challenge_ref || 'main' }}
+  GOLDEN_ASSETS_REF: ${{ inputs.golden_assets_ref || 'ghcr.io/baseintelligence/agent-challenge-golden-assets@sha256:REPLACE_AFTER_FIRST_PUBLISH' }}
+  SOURCE_DATE_EPOCH: "1700000000"
+
+jobs:
+  publish-eval-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout agent-recipe
+        uses: actions/checkout@v4
+
+      - name: Require digest-pinned GOLDEN_ASSETS_REF
+        env:
+          REF: ${{ env.GOLDEN_ASSETS_REF }}
+        run: |
+          set -euo pipefail
+          case "$REF" in
+            *@sha256:[0-9a-f][0-9a-f]*)
+              echo "GOLDEN_ASSETS_REF ok: $REF"
+              ;;
+            *)
+              echo "::error::GOLDEN_ASSETS_REF must be digest-pinned (repo@sha256:64hex); got: $REF"
+              echo "Publish golden assets first (agent-challenge publish-golden-assets), then re-run with the digest."
+              exit 1
+              ;;
+          esac
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@v1
+        with:
+          version: "1.2.2"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull golden assets (digest-pinned ORAS)
+        env:
+          GOLDEN_ASSETS_REF: ${{ env.GOLDEN_ASSETS_REF }}
+        run: |
+          set -euo pipefail
+          DEST="${RUNNER_TEMP}/golden-assets"
+          mkdir -p "$DEST"
+          oras pull "$GOLDEN_ASSETS_REF" -o "$DEST"
+          test -f "$DEST/MANIFEST.json"
+          test -f "$DEST/golden/dataset-digest.json"
+          test -f "$DEST/golden/live-registry-refs.json"
+          test -f "$DEST/golden/tbench-2.1-oracle.json.enc"
+          test -d "$DEST/docker/canonical/live-task-cache"
+          python3 - <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          dest = Path(os.environ["RUNNER_TEMP"]) / "golden-assets"
+          manifest = json.loads((dest / "MANIFEST.json").read_text())
+          assert manifest.get("schema") == "agent-challenge/golden-assets@1", manifest.get("schema")
+          errors = []
+          for rel, expected in manifest.get("files", {}).items():
+              path = dest / rel
+              if not path.is_file():
+                  errors.append(f"missing {rel}")
+                  continue
+              got = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+              if got != expected:
+                  errors.append(f"digest mismatch {rel}: {got} != {expected}")
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print("MANIFEST.json file digests ok; version=", manifest.get("version"))
+          PY
+          echo "GOLDEN_ASSETS_DIR=$DEST" >> "$GITHUB_ENV"
+
+      - name: Checkout agent-challenge at co-pinned ref
+        uses: actions/checkout@v4
+        with:
+          repository: BaseIntelligence/agent-challenge
+          ref: ${{ env.AGENT_CHALLENGE_REF }}
+          path: ${{ runner.temp }}/agent-challenge
+          # GITHUB_TOKEN can read public repos; for private, use a PAT with contents:read.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Record co-pin metadata
+        id: pins
+        run: |
+          set -euo pipefail
+          AC_SHA=$(git -C "${RUNNER_TEMP}/agent-challenge" rev-parse HEAD)
+          echo "agent_challenge_sha=$AC_SHA" >> "$GITHUB_OUTPUT"
+          echo "AGENT_CHALLENGE_SHA=$AC_SHA" >> "$GITHUB_ENV"
+          echo "co-pin AGENT_CHALLENGE_REF=${AGENT_CHALLENGE_REF} -> $AC_SHA"
+          echo "co-pin GOLDEN_ASSETS_REF=${GOLDEN_ASSETS_REF}"
+
+      - name: Set up Docker Buildx (docker-container driver)
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker-container
+
+      - name: Build (and optionally push) eval image
+        id: build
+        env:
+          PUSH: ${{ inputs.push == true || inputs.push == 'true' || github.event_name == 'push' }}
+          EXTRA_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          META="${RUNNER_TEMP}/build-metadata.json"
+          TAGS=(-t "${IMAGE_NAME}:sha-${AGENT_CHALLENGE_SHA}")
+          if [[ -n "${EXTRA_TAG}" ]]; then
+            TAGS+=(-t "${IMAGE_NAME}:${EXTRA_TAG}")
+          fi
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            TAGS+=(-t "${IMAGE_NAME}:${GITHUB_REF_NAME}")
+          fi
+
+          OUTPUT_ARGS=()
+          if [[ "${PUSH}" == "true" ]]; then
+            # Single primary tag for rewrite-timestamp push; retag after if needed.
+            PRIMARY="${IMAGE_NAME}:sha-${AGENT_CHALLENGE_SHA}"
+            OUTPUT_ARGS=(--output "type=image,name=${PRIMARY},push=true,rewrite-timestamp=true")
+            if [[ -n "${EXTRA_TAG}" ]]; then
+              OUTPUT_ARGS+=(--output "type=image,name=${IMAGE_NAME}:${EXTRA_TAG},push=true,rewrite-timestamp=true")
+            fi
+          else
+            OUTPUT_ARGS=(--output "type=oci,dest=${RUNNER_TEMP}/eval-image.oci.tar,rewrite-timestamp=true")
+          fi
+
+          docker buildx build \
+            --progress=plain \
+            -f Dockerfile \
+            --provenance=false \
+            --sbom=false \
+            --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
+            --build-context "golden_assets=${GOLDEN_ASSETS_DIR}" \
+            --build-context "agent_challenge=${RUNNER_TEMP}/agent-challenge" \
+            --metadata-file "${META}" \
+            "${OUTPUT_ARGS[@]}" \
+            .
+
+          DIGEST=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("containerimage.digest",""))' "${META}")
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::missing containerimage.digest in build metadata: ${DIGEST}"
+            cat "${META}" || true
+            exit 1
+          fi
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "image_ref=${IMAGE_NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Built ${IMAGE_NAME}@${DIGEST}"
+          echo "### Eval image" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Image: \`${IMAGE_NAME}@${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- AGENT_CHALLENGE_SHA: \`${AGENT_CHALLENGE_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- GOLDEN_ASSETS_REF: \`${GOLDEN_ASSETS_REF}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SOURCE_DATE_EPOCH: \`${SOURCE_DATE_EPOCH}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Set GHCR package **agent-challenge-canonical** visibility to **Public** after first push." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Emit digest artefact
+        if: always() && steps.build.outputs.digest != ''
+        run: |
+          mkdir -p "${RUNNER_TEMP}/out"
+          {
+            echo "image_ref=${{ steps.build.outputs.image_ref }}"
+            echo "digest=${{ steps.build.outputs.digest }}"
+            echo "agent_challenge_sha=${{ steps.pins.outputs.agent_challenge_sha }}"
+            echo "golden_assets_ref=${GOLDEN_ASSETS_REF}"
+          } > "${RUNNER_TEMP}/out/eval-image-pins.txt"
+          cat "${RUNNER_TEMP}/out/eval-image-pins.txt"
+
+      - name: Upload pin receipt
+        if: always() && steps.build.outputs.digest != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-image-pins
+          path: ${{ runner.temp }}/out/eval-image-pins.txt
